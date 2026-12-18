@@ -418,6 +418,68 @@ func (sc *ScreenCapture) GetFrameBGRA(buffer []byte, timeoutMs uint) error {
 	return nil
 }
 
+func (sc *ScreenCapture) GetFrameTexture(timeoutMs uint) (*gfx11.Texture2D, int, int, error) {
+	if sc.outputDuplication == nil {
+		return nil, 0, 0, fmt.Errorf("outputDuplication is nil before AcquireNextFrame call")
+	}
+
+	sc.ReleaseFrame()
+	var desktop *disp.Resource
+	var frameInfo disp.DuplicationFrameInfo
+	hrF := sc.outputDuplication.AcquireNextFrame(uint32(timeoutMs), &frameInfo, &desktop)
+	sc.acquiredFrame = true
+	if hr := resultcode.ResultCode(hrF); hr.Failed() {
+		if hr == resultcode.ErrorWaitTimeout {
+			return nil, 0, 0, ErrNoImageYet
+		}
+		return nil, 0, 0, fmt.Errorf("failed to AcquireNextFrame. %w", resultcode.ResultCode(hrF))
+	}
+
+	defer sc.ReleaseFrame()
+	defer desktop.Release()
+
+	if frameInfo.AccumulatedFrames == 0 {
+		return nil, 0, 0, ErrNoImageYet
+	}
+
+	var desktop2d *gfx11.Texture2D
+	hrQI := desktop.QueryInterface(gfx11.IID_Texture2D, &desktop2d)
+	if hr := resultcode.ResultCode(hrQI); hr.Failed() {
+		return nil, 0, 0, fmt.Errorf("failed to QueryInterface(iid_Texture2D, ...). %w", hr)
+	}
+	defer desktop2d.Release()
+
+	var desc gfx11.Texture2DDesc
+	hrD := desktop2d.GetDesc(&desc)
+	if hr := resultcode.ResultCode(hrD); hr.Failed() {
+		return nil, 0, 0, fmt.Errorf("failed to get the desktop texture description. %w", resultcode.ResultCode(hr))
+	}
+
+	held := desc
+	held.MipLevels = 1
+	held.ArraySize = 1
+	held.SampleDesc.Count = 1
+	held.SampleDesc.Quality = 0
+	held.Usage = gfx11.UsageDefault
+	held.BindFlags = gfx11.BindShaderResource | gfx11.BindRenderTarget
+	held.CPUAccessFlags = 0
+	held.MiscFlags = 0
+
+	var frameTex *gfx11.Texture2D
+	hrT := sc.device.CreateTexture2D(&held, &frameTex)
+	if hr := resultcode.ResultCode(hrT); hr.Failed() {
+		return nil, 0, 0, fmt.Errorf("failed to CreateTexture2D. %w", resultcode.ResultCode(hr))
+	}
+
+	hrC := sc.deviceCtx.CopyResource2D(frameTex, desktop2d)
+	if hr := resultcode.ResultCode(hrC); hr.Failed() {
+		frameTex.Release()
+		return nil, 0, 0, fmt.Errorf("copy desktop surface: %w", resultcode.ResultCode(hrC))
+	}
+
+	return frameTex, int(held.Width), int(held.Height), nil
+}
+
 func (sc *ScreenCapture) copyFullFrame(buffer []byte, data []byte, size disp.Point, contentWidth, dataWidth int) error {
 	requiredSize := contentWidth * int(size.Y)
 	if len(buffer) < requiredSize {

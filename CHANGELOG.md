@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.4.0 (uncommitted — under review)
+
+### Added
+- `DesktopDuplication.GetFrameTexture(timeoutMs uint) (tex unsafe.Pointer, w, h int, err error)` — additive GPU-texture capture seam (Phase B of the goencode v2 hardware path; capture stays a generic BGRA-texture provider, VP/color conversion belongs to the encoder). Acquires the next frame within `timeoutMs` and returns a fresh **default-usage BGRA texture copy** of the desktop surface, allocated per call on the capture device (`CopyResource` within one device): the duplication resource is Released before the next `AcquireNextFrame`, so the caller receives a held copy, never the duplication surface. Two consecutive calls return two independently allocated textures (never rewritten). The caller owns the texture and Releases it via its `IUnknown` vtbl — safe to Release right after the consumer's synchronous GPU submission returns (D3D11 defers destruction until queued GPU work completes). Timeout/no-frame semantics match `GetFrameBGRA` (`capture.ErrNoImageYet` on timeout or a mouse-only update; other failures wrap `errors.ResultCode`, e.g. `ErrorAccessLost`).
+- `DesktopDuplication.D3D11Device() unsafe.Pointer` — exposes the capture's `ID3D11Device` (created by `gfx11.NewDeviceForOutput` on the adapter that owns the output, retained since `New`, released in `Release`). Borrowed pointer: valid until `Release`; nil on a zero-value instance and after `Release`. Intended for same-adapter GPU consumers (goencode v0.5.0 attaches it as the MF device manager).
+- `gfx11`: `DeviceContext.Map`/`Unmap` + `MappedSubresource` and the `BindShaderResource`/`BindRenderTarget`/`MapRead` constants (values from d3d11.h; used by the guarded tests' staging round-trip, available to consumers). No new IIDs were needed — the proven `gfx11.IID_Texture2D` literal (`{6f15aaf2-d208-4e89-9ab4-489535d34f9c}` = `IID_ID3D11Texture2D`) already served the CPU path's `QueryInterface`.
+- Guarded live tests (`dda_test.go`, first test files in the repo): texture basics vs `GetSize`, per-call pointer uniqueness, staging readback round-trip (`Map`/`Unmap`), device stability and nil contracts, honest post-`Release` failure, CPU-path smoke, mixed texture+BGRA on one instance. All skip cleanly when DDA/duplicate creation fails (headless CI). windows/386 build unaffected (no new arch tags; verified `GOARCH=386 go build` + `go vet`).
+
+### Limitations (documented contract, by design)
+- The mouse cursor is NOT composited into `GetFrameTexture` frames (owner decision: overlay client-side; `SetCaptureCursor` does not affect the texture path).
+- The rotation transform is NOT applied: on a rotated output the texture is the desktop image in the panel's NATIVE orientation and `w/h` are the native-orientation dimensions; `GetSize` keeps returning the logical size. Consumers needing logical orientation or the cursor keep the CPU `GetFrameBGRA` path.
+- Using a returned texture after the capture's `Release` is out of contract (the device pointer dies with the capture); the public API fails honestly instead of crashing on a released instance.
+
 ## v0.3.1 (uncommitted — under review)
 
 ### Added

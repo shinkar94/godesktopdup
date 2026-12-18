@@ -254,6 +254,31 @@ func main() {
 }
 ```
 
+## GPU Texture Capture
+
+`GetFrameTexture` hands out desktop frames as GPU textures without a CPU readback round-trip, together with the capture device (`D3D11Device`) so a consumer can run GPU work (e.g. color conversion + hardware encoding) on the same adapter (imports: `errors`, `github.com/shinkar94/godesktopdup/capture`):
+
+```go
+tex, w, h, err := dd.GetFrameTexture(16)
+if err != nil {
+    if errors.Is(err, capture.ErrNoImageYet) {
+        return nil // screen hasn't changed
+    }
+    return err
+}
+
+// ... pass tex/w/h + dd.D3D11Device() to your GPU consumer ...
+// (consumer reads the texture on the same device)
+
+releaseTexture(tex) // caller owns the texture: Release after GPU submission returns
+```
+
+**Limitations of the texture path** (use `GetFrameBGRA` when you need these):
+
+- The mouse cursor is **not** composited into the texture (`SetCaptureCursor` does not affect this path) — overlay it client-side.
+- The rotation transform is **not** applied: on a rotated output the texture is the desktop image in the panel's native orientation, and `w`/`h` are the native-orientation dimensions (`GetSize` keeps returning the logical size).
+- The texture must be Released before `Release()` of the capture; the device pointer is invalid after `Release()`.
+
 ## Error Handling
 
 The library returns specific errors that you should handle:
@@ -411,6 +436,19 @@ Captures a screen frame and writes it to the buffer in BGRA format.
 - Returns: Error if capture fails
 
 **Note**: Returns `"no image yet"` error if screen hasn't changed. This is normal and not a failure.
+
+### GetFrameTexture(timeoutMs uint) (tex unsafe.Pointer, w, h int, error)
+
+Acquires the next frame as a GPU texture: a fresh default-usage BGRA copy of the desktop surface, allocated per call on the capture device. `tex` is an `ID3D11Texture2D*`.
+
+- `timeoutMs`: Timeout in milliseconds (same semantics as `GetFrameBGRA`; returns the `"no image yet"` error when the screen hasn't changed)
+- Returns: texture pointer and its dimensions, or an error
+
+The caller owns the texture and must Release it (via its `IUnknown` vtbl) — it is safe to Release right after your synchronous GPU submission on the same device returns. Each call allocates an independent texture; nothing handed out is ever rewritten.
+
+### D3D11Device() unsafe.Pointer
+
+Returns the capture's `ID3D11Device` — the device created on the adapter that owns the output — for same-adapter GPU consumers (e.g. a hardware media encoder attached via a DXGI device manager). The pointer is borrowed: valid until `Release()`; nil on a zero-value instance and after `Release()`.
 
 ### GetSize() (width, height int, error)
 

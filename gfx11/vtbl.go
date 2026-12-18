@@ -2,6 +2,10 @@ package gfx11
 
 import "github.com/shinkar94/godesktopdup/interop"
 
+// Vtable layouts in this file mirror the live COM vtables slot-for-slot.
+// The field order is empirically derived from a live vtable dump and
+// verified by the working capture path — it must NOT be reordered to
+// "match" the d3d11.h declarations.
 type DeviceChildVtbl struct {
 	interop.UnknownVtbl
 	GetDevice               uintptr

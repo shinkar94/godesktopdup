@@ -228,6 +228,37 @@ type DeviceContext struct {
 	vtbl *DeviceContextVtbl
 }
 
+// MappedSubresource mirrors D3D11_MAPPED_SUBRESOURCE (d3d11.h): the
+// pointer to the mapped data plus row/depth pitches.
+type MappedSubresource struct {
+	PData      unsafe.Pointer
+	RowPitch   uint32
+	DepthPitch uint32
+}
+
+func (obj *DeviceContext) Map(resource *Texture2D, subresource, mapType, mapFlags uint32, pMappedResource *MappedSubresource) int32 {
+	ret, _, _ := syscall.SyscallN(
+		obj.vtbl.Map,
+		uintptr(unsafe.Pointer(obj)),
+		uintptr(unsafe.Pointer(resource)),
+		uintptr(subresource),
+		uintptr(mapType),
+		uintptr(mapFlags),
+		uintptr(unsafe.Pointer(pMappedResource)),
+	)
+	return int32(ret)
+}
+
+func (obj *DeviceContext) Unmap(resource *Texture2D, subresource uint32) int32 {
+	ret, _, _ := syscall.SyscallN(
+		obj.vtbl.Unmap,
+		uintptr(unsafe.Pointer(obj)),
+		uintptr(unsafe.Pointer(resource)),
+		uintptr(subresource),
+	)
+	return int32(ret)
+}
+
 func (obj *DeviceContext) CopyResource2D(dst, src *Texture2D) int32 {
 	ret, _, _ := syscall.SyscallN(
 		obj.vtbl.CopyResource,

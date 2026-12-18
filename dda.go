@@ -2,6 +2,7 @@ package dda
 
 import (
 	"fmt"
+	"unsafe"
 
 	"github.com/shinkar94/godesktopdup/capture"
 	"github.com/shinkar94/godesktopdup/gfx11"
@@ -37,6 +38,25 @@ func (dd *DesktopDuplication) GetFrameBGRA(buffer []byte, timeoutMs uint) error 
 	return dd.capture.GetFrameBGRA(buffer, timeoutMs)
 }
 
+
+func (dd *DesktopDuplication) GetFrameTexture(timeoutMs uint) (tex unsafe.Pointer /*ID3D11Texture2D**/, w, h int, err error) {
+	if dd == nil || dd.capture == nil {
+		return nil, 0, 0, fmt.Errorf("capture is not initialized (New not called or Release already called)")
+	}
+	t, w, h, err := dd.capture.GetFrameTexture(timeoutMs)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	return unsafe.Pointer(t), w, h, nil
+}
+
+func (dd *DesktopDuplication) D3D11Device() unsafe.Pointer {
+	if dd == nil || dd.device == nil {
+		return nil
+	}
+	return unsafe.Pointer(dd.device)
+}
+
 func (dd *DesktopDuplication) GetSize() (int, int, error) {
 	bounds, err := dd.capture.GetBounds()
 	if err != nil {
@@ -65,11 +85,14 @@ func (dd *DesktopDuplication) SetCaptureCursor(enabled bool) {
 func (dd *DesktopDuplication) Release() {
 	if dd.capture != nil {
 		dd.capture.Release()
+		dd.capture = nil
 	}
 	if dd.deviceCtx != nil {
 		dd.deviceCtx.Release()
+		dd.deviceCtx = nil
 	}
 	if dd.device != nil {
 		dd.device.Release()
+		dd.device = nil
 	}
 }
