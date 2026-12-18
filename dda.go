@@ -38,7 +38,6 @@ func (dd *DesktopDuplication) GetFrameBGRA(buffer []byte, timeoutMs uint) error 
 	return dd.capture.GetFrameBGRA(buffer, timeoutMs)
 }
 
-
 func (dd *DesktopDuplication) GetFrameTexture(timeoutMs uint) (tex unsafe.Pointer /*ID3D11Texture2D**/, w, h int, err error) {
 	if dd == nil || dd.capture == nil {
 		return nil, 0, 0, fmt.Errorf("capture is not initialized (New not called or Release already called)")
